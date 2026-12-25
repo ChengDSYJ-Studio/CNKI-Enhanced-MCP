@@ -132,12 +132,30 @@ func (a *App) Metadata(ctx context.Context, in MetadataArgs) (any, error) {
 	}
 	if in.LocalOnly {
 		papers := a.Store.Papers(uniqueStrings(refs))
+		var problems []map[string]any
 		for _, t := range in.Titles {
-			if local := a.Store.ByTitle(t); len(local) == 1 {
+			local := a.Store.ByTitle(t)
+			switch len(local) {
+			case 0:
+				continue
+			case 1:
 				papers = append(papers, local[0])
+			default:
+				candidates := make([]map[string]any, 0, len(local))
+				for _, p := range local {
+					candidates = append(candidates, project(p, []string{"authors", "source", "year"}))
+				}
+				problems = append(problems, map[string]any{
+					"code": "IDENTITY_AMBIGUOUS", "message": "完整题名对应多篇本地文献，请使用 record_ref",
+					"title": t, "candidates": candidates,
+				})
 			}
 		}
-		return output(papers), nil
+		result := output(papers)
+		if len(problems) > 0 {
+			result["errors"] = problems
+		}
+		return result, nil
 	}
 	return a.run(ctx, "metadata", Budget{MaxRequests: 600, TimeoutSeconds: 900}, nil, func(op *Op) (any, error) {
 		papers, err := a.papers(op, refs, in.Titles)
